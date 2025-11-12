@@ -1,9 +1,10 @@
-﻿using System;
+using Aucotec.EngineeringBase.Client.Runtime;
+using ClosedXML.Excel;
+using DocumentFormat.OpenXml.Spreadsheet;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using ClosedXML.Excel;
-using Aucotec.EngineeringBase.Client.Runtime;
 
 namespace JJ_Lurgi_Piping_EB
 {
@@ -123,7 +124,7 @@ namespace JJ_Lurgi_Piping_EB
 
                 string sheetNameSeed = FirstNonEmpty(
                     Attr(row, "Code"),
-                    Attr(row, "Device designation"),   // bolts/gaskets often use this
+                    Attr(row, "Device designation"),
                     Attr(row, "Comment"),
                     row.Name
                 );
@@ -149,7 +150,7 @@ namespace JJ_Lurgi_Piping_EB
                 {
                     var tmpl = FindTemplateSheet(wbGK, "Template-G", 1);
                     var ws = tmpl.CopyTo(sheetName);
-                    PopulateGasket(ws, row);   // <<<<<<<<<< gasket fixes here
+                    PopulateGasket(ws, row);
                     created++;
                 }
                 else if (cat == Category.Bolt && wbBT != null && File.Exists(btTemplate))
@@ -185,7 +186,7 @@ namespace JJ_Lurgi_Piping_EB
 
             return new DatasheetResult { Created = created, Message = msg };
         }
-        // ---------- Populate: Piping Parts ----------
+
         // ---------- Populate: Piping Parts (UPDATED) ----------
         private static void PopulatePipingPart(IXLWorksheet ws, ItemRow it)
         {
@@ -208,14 +209,13 @@ namespace JJ_Lurgi_Piping_EB
             string seamWeld = Attr(it, "Seamless / Welded");
             if (string.IsNullOrWhiteSpace(seamWeld))
             {
-                // fallback: sometimes the note appears inside Body/Fitting type
                 var bft = Attr(it, "Body/Fitting type");
                 if (!string.IsNullOrWhiteSpace(bft))
                 {
                     var up = bft.ToUpperInvariant();
                     if (up.Contains("SEAMLESS")) seamWeld = "SEAMLESS";
                     else if (up.Contains("WELDED")) seamWeld = "WELDED";
-                    else seamWeld = bft; // keep the note if neither exact word is present
+                    else seamWeld = bft;
                 }
             }
 
@@ -233,43 +233,38 @@ namespace JJ_Lurgi_Piping_EB
                 Attr(it, "Schedule")
             );
 
-            // CLASS / RATING (put value into G15, set label in D15)
+            // CLASS / RATING
             string rating = Attr(it, "Rating");
             string cls = FirstNonEmpty(Attr(it, "Class"), rating);
 
-            // LENGTH (prefer Length, fallback to Body/Fitting type if it mentions length)
+            // LENGTH
             string length = Attr(it, "Length");
             if (string.IsNullOrWhiteSpace(length))
             {
                 var bft = Attr(it, "Body/Fitting type");
-                if (!string.IsNullOrWhiteSpace(bft) &&
-                    bft.ToUpperInvariant().Contains("LENGTH"))
+                if (!string.IsNullOrWhiteSpace(bft) && bft.ToUpperInvariant().Contains("LENGTH"))
                     length = bft;
             }
 
-            // PIPING CONNECTIONS
-            // PIPING CONNECTIONS
+            // PIPING CONNECTIONS (two rows under the label)
             string pc1 = Attr(it, "Piping Connection 1");
             string pc2 = Attr(it, "Piping Connection 2");
-
-            // Old code using pipingConnections is removed completely.
-            // string pipingConnections = string.Join("\n",
-            //     new[] { pc1, pc2 }.Where(s => !string.IsNullOrWhiteSpace(s)));
-
             if (!string.IsNullOrWhiteSpace(pc1) || !string.IsNullOrWhiteSpace(pc2))
             {
-                // Label in column D, row 18
                 Set(ws, "D18", "PIPING CONNECTIONS");
-
-                // First connection on row 18
-                if (!string.IsNullOrWhiteSpace(pc1))
-                    Set(ws, "G18", pc1);
-
-                // Second connection on row 19
-                if (!string.IsNullOrWhiteSpace(pc2))
-                    Set(ws, "G19", pc2);
+                if (!string.IsNullOrWhiteSpace(pc1)) Set(ws, "G18", pc1);
+                if (!string.IsNullOrWhiteSpace(pc2)) Set(ws, "G19", pc2);
             }
 
+            // ADDITIONAL SPECIFICATION (if you store these)
+            string addSpec1 = FirstNonEmpty(Attr(it, "Additional specification 1"), Attr(it, "Additional Specification 1"));
+            string addSpec2 = FirstNonEmpty(Attr(it, "Additional specification 2"), Attr(it, "Additional Specification 2"));
+            if (!string.IsNullOrWhiteSpace(addSpec1) || !string.IsNullOrWhiteSpace(addSpec2))
+            {
+                Set(ws, "D20", "ADDITIONAL SPECIFICATION");
+                if (!string.IsNullOrWhiteSpace(addSpec1)) Set(ws, "G20", addSpec1);
+                if (!string.IsNullOrWhiteSpace(addSpec2)) Set(ws, "G21", addSpec2);
+            }
 
             // COLOUR MARKING
             string c1 = Attr(it, "Color Mark 1");
@@ -312,8 +307,6 @@ namespace JJ_Lurgi_Piping_EB
                 Set(ws, "D16", "LENGTH");
             }
 
-
-
             if (!string.IsNullOrWhiteSpace(c1) || !string.IsNullOrWhiteSpace(c2))
             {
                 Set(ws, "D21", "COLOUR MARKING");
@@ -329,18 +322,13 @@ namespace JJ_Lurgi_Piping_EB
             Set(ws, "D4", "FITTING SPECIFICATION"); // some PP templates use this title row
             Set(ws, "D57", "1.0");
 
-            // ===== Sizes table (auto-detect header row) =====
-            int dataStartRow = DetectSizeTableStartRow(ws, "Size"); // one row below header
-            string sMin = FirstNonEmpty(
-                Attr(it, "Size (Min)"), Attr(it, "Size min"), Attr(it, "Size Min")
-            );
-            string sMax = FirstNonEmpty(
-                Attr(it, "Size (Max)"), Attr(it, "Size max"), Attr(it, "Size Max")
-            );
+            // ===== Sizes table (auto-detect header row, MIN = 29) =====
+            int dataStartRow = DetectSizeTableStartRow(ws, "Size", 29);
+            string sMin = FirstNonEmpty(Attr(it, "Size (Min)"), Attr(it, "Size min"), Attr(it, "Size Min"));
+            string sMax = FirstNonEmpty(Attr(it, "Size (Max)"), Attr(it, "Size max"), Attr(it, "Size Max"));
 
             if (!string.IsNullOrWhiteSpace(sMin) && !string.IsNullOrWhiteSpace(sMax))
             {
-                // Convert and write inches into column D, clear Unit Price (F) & Qty (G), set Total formula in H
                 string smin = NormalizeInch(sMin);
                 string smax = NormalizeInch(sMax);
 
@@ -349,35 +337,49 @@ namespace JJ_Lurgi_Piping_EB
                 if (i1 >= 0 && i2 >= 0)
                 {
                     if (i2 < i1) { var t = i1; i1 = i2; i2 = t; }
-                    int row = dataStartRow;
-                    for (int i = i1; i <= i2; i++)
+
+                    int r = dataStartRow;
+                    for (int i = i1; i <= i2; i++, r++)
                     {
                         string inch = NpsSizes[i];
-                        ws.Cell(row, 4).Value = inch; // D: size text (NPS")
-                        ws.Cell(row, 6).Clear();      // F: Unit Price
-                        ws.Cell(row, 7).Clear();      // G: Qty ordered
 
-                        var total = ws.Cell(row, 8);  // H: Total
+                        // Columns: D size, E qty required, F qty ordered, G unit price, H total
+                        ws.Cell(r, 4).Value = inch;            // D: Size text
+
+                        // E (Quantity required) – leave untouched
+
+                        // F: Quantity ordered → 0.00 (keep template formatting)
+                        var qty = ws.Cell(r, 6);
+                        qty.Value = 0.0;
+                        // If the template is General, ensure decimals:
+                        // qty.Style.NumberFormat.Format = "0.00";
+
+                        // G: Unit Price → clear contents only (preserve shading/borders/numfmt)
+                        ws.Cell(r, 7).Clear(XLClearOptions.Contents);
+
+                        // H: Total = G * F
+                        var total = ws.Cell(r, 8);
                         if (total.IsEmpty() && !total.HasFormula)
-                            total.FormulaA1 = $"IFERROR({ws.Cell(row, 7).Address.ToStringRelative()}*{ws.Cell(row, 6).Address.ToStringRelative()},0)";
-                        row++;
+                            total.FormulaA1 = $"IFERROR({ws.Cell(r, 7).Address.ToStringRelative()}*{ws.Cell(r, 6).Address.ToStringRelative()},0)";
                     }
                 }
             }
         }
 
+
         // Find the row below the “Size” header; fallback to 29 if not found.
-        private static int DetectSizeTableStartRow(IXLWorksheet ws, string headerText)
+        // Find the row below the “Size” header; never start before row 29 (to avoid overlapping headers)
+        private static int DetectSizeTableStartRow(IXLWorksheet ws, string headerText, int minRow = 29)
         {
             var hdr = FindCellByText(ws, headerText);
-            if (hdr != null) return hdr.Address.RowNumber + 1;
-            return 29;
+            int candidate = hdr != null ? hdr.Address.RowNumber + 1 : minRow;
+            return candidate < minRow ? minRow : candidate;
         }
+
 
         // ---------- Populate: Gasket (FINAL, EB-compatible) ----------
         private static void PopulateGasket(IXLWorksheet ws, ItemRow it)
         {
-            // --- helper: case-insensitive clean ---
             string Clean(string s)
             {
                 if (string.IsNullOrWhiteSpace(s)) return string.Empty;
@@ -393,7 +395,6 @@ namespace JJ_Lurgi_Piping_EB
                 return s;
             }
 
-            // local fuzzy attribute finder (same idea as in PopulateValve)
             string AttrLike(string keyPart)
             {
                 if (it?.Attributes == null || string.IsNullOrWhiteSpace(keyPart)) return "";
@@ -409,7 +410,6 @@ namespace JJ_Lurgi_Piping_EB
                 return "";
             }
 
-            // --- CODE --------------------------------------------------------------
             string code = FirstNonEmpty(
                 Attr(it, "Device designation"),
                 Attr(it, "Code"),
@@ -417,7 +417,6 @@ namespace JJ_Lurgi_Piping_EB
                 it.Name
             );
 
-            // --- TYPE --------------------------------------------------------------
             string typeBase = FirstNonEmpty(
                 Attr(it, "Additional Comment"),
                 Attr(it, "Type"),
@@ -425,11 +424,8 @@ namespace JJ_Lurgi_Piping_EB
                 Attr(it, "Comment")
             );
             string ringInfo = Attr(it, "Gasket Inside/Outside Ring");
-            string typeText = string.IsNullOrWhiteSpace(ringInfo)
-                ? typeBase
-                : $"{typeBase}\nWITH {ringInfo.ToUpper()}";
+            string typeText = string.IsNullOrWhiteSpace(ringInfo) ? typeBase : $"{typeBase}\nWITH {ringInfo.ToUpper()}";
 
-            // --- MATERIAL ----------------------------------------------------------
             string m1L = FirstNonEmpty(Attr(it, "Description 1 (C1)"), Attr(it, "Material 1 column 1"));
             string m1R = FirstNonEmpty(Attr(it, "Description 1 (C2)"), Attr(it, "Material 1 column 2"));
             string m2L = FirstNonEmpty(Attr(it, "Description 2 (C1)"), Attr(it, "Material 2 column 1"));
@@ -439,17 +435,11 @@ namespace JJ_Lurgi_Piping_EB
             string m4L = FirstNonEmpty(Attr(it, "Description 4 (C1)"), Attr(it, "Material 4 column 1"));
             string m4R = FirstNonEmpty(Attr(it, "Description 4 (C2)"), Attr(it, "Material 4 column 2"));
 
-            // --- STANDARD / CLASS / FACING / THICKNESS -----------------------------
-            string accStd = FirstNonEmpty(
-                Attr(it, "Material Standard"),
-                Attr(it, "Acc to Standard"),
-                Attr(it, "ACC. TO STANDARD")
-            );
+            string accStd = FirstNonEmpty(Attr(it, "Material Standard"), Attr(it, "Acc to Standard"), Attr(it, "ACC. TO STANDARD"));
             string cls = Attr(it, "Class");
             string facing = FirstNonEmpty(Attr(it, "Facing"), Attr(it, "Flange Facing"));
             string thickness = Attr(it, "Thickness");
 
-            // --- DESIGN PRESSURE / TEMPERATURE (same lookup style as valve) -------
             string dpMinRaw = FirstNonEmpty(
                 Attr(it, "JLE Design pressure min"),
                 Attr(it, "JLE Design pressure Min"),
@@ -484,13 +474,9 @@ namespace JJ_Lurgi_Piping_EB
                 dp = dpMin + " / " + dpMax + " BARG";
             else
                 dp = (dpMin + dpMax).Trim();
-            if (!string.IsNullOrEmpty(dp))
-                dp = dp + " BARG";
+            if (!string.IsNullOrEmpty(dp)) dp += " BARG";
+            if (!string.IsNullOrEmpty(dt)) dt += " °C";
 
-            if (!string.IsNullOrEmpty(dt))
-                dt = dt + " °C";
-
-            // --- WRITE TO EXCEL ----------------------------------------------------
             Set(ws, "G7", code);
             Set(ws, "G9", typeText);
 
@@ -506,27 +492,27 @@ namespace JJ_Lurgi_Piping_EB
 
             if (!string.IsNullOrWhiteSpace(dp))
             {
-                ws.Cell("G21").Value = dp;          // e.g. "-1 / +8 BARG"
+                ws.Cell("G21").Value = dp;
                 ws.Cell("D21").Value = "DESIGN PRESSURE";
             }
 
             if (!string.IsNullOrWhiteSpace(dt))
             {
-                ws.Cell("G22").Value = dt;          // e.g. "280 °C"
+                ws.Cell("G22").Value = dt;
                 ws.Cell("D22").Value = "DESIGN TEMPERATURE";
             }
 
             Set(ws, "D4", "GASKET DATA SHEET");
             Set(ws, "D57", "1.0");
-            WriteGasketSizesDn(ws, it, 26);
+            int gkStart = DetectSizeTableStartRow(ws, "Size");
+            if (gkStart < 29) gkStart = 29; // safe fallback so we start at D29 minimum
+            WriteGasketSizesDn(ws, it, gkStart);
+
         }
 
-
-
-        // ---------- Populate: Valve (IMPROVED MATERIAL MAPPING) ----------
+        // ---------- Populate: Valve (IMPROVED MATERIAL MAPPING + endConn/addSpec restored) ----------
         private static void PopulateValve(IXLWorksheet ws, ItemRow it)
         {
-            // helper: find attribute whose KEY contains a fragment (covers unit-suffixed labels)
             string AttrLike(string keyPart)
             {
                 if (it?.Attributes == null || string.IsNullOrWhiteSpace(keyPart)) return "";
@@ -561,7 +547,7 @@ namespace JJ_Lurgi_Piping_EB
                 Attr(it, "Comment")
             );
 
-            // MEDIUM = "Fluid Name"
+            // MEDIUM & CORROSIVE
             string medium = FirstNonEmpty(
                 Attr(it, "Fluid Name"),
                 AttrLike("Fluid Name"),
@@ -571,7 +557,6 @@ namespace JJ_Lurgi_Piping_EB
                 Attr(it, "Service")
             );
 
-            // CORROSIVE COMPONENT = "Corrosive Component"
             string corrosive = FirstNonEmpty(
                 Attr(it, "Corrosive Component"),
                 AttrLike("Corrosive Component"),
@@ -598,10 +583,7 @@ namespace JJ_Lurgi_Piping_EB
             {
                 string left = (dpMin ?? string.Empty).Trim();
                 string right = (dpMax ?? string.Empty).Trim();
-                if (!string.IsNullOrEmpty(left) && !string.IsNullOrEmpty(right))
-                    dp1 = left + " / " + right;
-                else
-                    dp1 = left + right;
+                dp1 = (!string.IsNullOrEmpty(left) && !string.IsNullOrEmpty(right)) ? left + " / " + right : left + right;
             }
 
             string dt1 = FirstNonEmpty(
@@ -612,7 +594,6 @@ namespace JJ_Lurgi_Piping_EB
                 Attr(it, "Design Temperature")
             );
 
-            // additional pressure/temperature sets
             string dp2 = FirstNonEmpty(
                 Attr(it, "Design pressure 2"), Attr(it, "Design pressure 2 (bar g)"),
                 Attr(it, "Design Pressure 2"), Attr(it, "DP2")
@@ -637,53 +618,47 @@ namespace JJ_Lurgi_Piping_EB
                 Attr(it, "Standard"),
                 Attr(it, "Code")
             );
-
             string rating = Attr(it, "Rating");
             string cls = Attr(it, "Class");
 
-            // --- MATERIAL block -----------------------------------------------------
-            // Fallbacks from "classic" attributes
-            string matBodyFallback = FirstNonEmpty(
-                Attr(it, "Material Group"),
-                AttrLike("Material Group"),
-                Attr(it, "Body Material"),
-                Attr(it, "Body")
-            );
+            // --- MATERIAL block (C1→F, C2→H, C3→I; rows 19..22) --------------------
+            string d1c1 = Attr(it, "Description 1 (C1)");
+            string d2c1 = Attr(it, "Description 2 (C1)");
+            string d3c1 = Attr(it, "Description 3 (C1)");
+            string d4c1 = Attr(it, "Description 4 (C1)");
 
-            string matSeatFallback = FirstNonEmpty(
-                Attr(it, "Seat Material"),
-                Attr(it, "Seat")
-            );
+            string d1c2 = Attr(it, "Description 1 (C2)");
+            string d2c2 = Attr(it, "Description 2 (C2)");
+            string d3c2 = Attr(it, "Description 3 (C2)");
+            string d4c2 = Attr(it, "Description 4 (C2)");
 
-            string matDiscFallback = FirstNonEmpty(
-                Attr(it, "Disc Material"),
-                Attr(it, "Disc"),
-                Attr(it, "Ball material"),
-                Attr(it, "Ball")
-            );
+            string d1c3 = Attr(it, "Description 1 (C3)");
+            string d2c3 = Attr(it, "Description 2 (C3)");
+            string d3c3 = Attr(it, "Description 3 (C3)");
+            string d4c3 = Attr(it, "Description 4 (C3)");
 
-            string matShaftFallback = FirstNonEmpty(
-                Attr(it, "Shaft Material"),
-                Attr(it, "Stem Material"),
-                Attr(it, "Shaft"),
-                Attr(it, "Stem")
-            );
+            string materialGroup = FirstNonEmpty(Attr(it, "Material Group"), Attr(it, "Material group"));
+            string materialNumber = FirstNonEmpty(Attr(it, "Material number"), Attr(it, "Material Number"), Attr(it, "Material"));
 
-            // Values we will actually use (overridden by Description C1/C2/C3 if present)
-            string matBody = "";
-            string matSeat = "";
-            string matDisc = "";
-            string matShaft = "";
+            // C1 -> F19..F22
+            Set(ws, "F19", d1c1);
+            Set(ws, "F20", d2c1);
+            Set(ws, "F21", d3c1);
+            Set(ws, "F22", d4c1);
 
-            ExtractValveMaterialsFromDescriptions(it, ref matBody, ref matSeat, ref matDisc, ref matShaft);
+            // C2 -> H19..H22 (H19 fallback → Material Group)
+            Set(ws, "H19", string.IsNullOrWhiteSpace(d1c2) ? materialGroup : d1c2);
+            Set(ws, "H20", d2c2);
+            Set(ws, "H21", d3c2);
+            Set(ws, "H22", d4c2);
 
-            // If any still empty, fall back to the old attributes
-            matBody = FirstNonEmpty(matBody, matBodyFallback);
-            matSeat = FirstNonEmpty(matSeat, matSeatFallback);
-            matDisc = FirstNonEmpty(matDisc, matDiscFallback);
-            matShaft = FirstNonEmpty(matShaft, matShaftFallback);
+            // C3 -> I19..I22 (I20 fallback → Material number == material code)
+            Set(ws, "I19", d1c3);
+            Set(ws, "I20", string.IsNullOrWhiteSpace(d2c3) ? materialNumber : d2c3);
+            Set(ws, "I21", d3c3);
+            Set(ws, "I22", d4c3);
 
-            // --- Piping connection & additional specifications ----------------------
+            // --- Piping connection & Additional specifications (RESTORED) ------------
             string endConn = FirstNonEmpty(
                 Attr(it, "Piping Connection 1"),
                 AttrLike("Piping Connection 1"),
@@ -697,28 +672,27 @@ namespace JJ_Lurgi_Piping_EB
             );
 
             string add1 = FirstNonEmpty(
-                Attr(it, "Remark 1"),
-                AttrLike("Remark 1"),
                 Attr(it, "Additional specification 1"),
-                Attr(it, "Additional Specification 1")
+                Attr(it, "Additional Specification 1"),
+                Attr(it, "Remark 1"),
+                AttrLike("Remark 1")
             );
             string add2 = FirstNonEmpty(
-                Attr(it, "Remark 2"),
-                AttrLike("Remark 2"),
                 Attr(it, "Additional specification 2"),
-                Attr(it, "Additional Specification 2")
+                Attr(it, "Additional Specification 2"),
+                Attr(it, "Remark 2"),
+                AttrLike("Remark 2")
             );
+
+            string operation = FirstNonEmpty(Attr(it, "Operation"), Attr(it, "Operator"));
 
             string pipingClass = FirstNonEmpty(
                 Attr(it, "Piping class"),
                 Attr(it, "Pipe class"),
-                Attr(it, "Class"),
                 Attr(it, "JLE Possible Pipe Class"),
                 Attr(it, "JLE Pipe Class"),
                 Attr(it, "JLE Pipe Class 1")
             );
-
-            string operation = FirstNonEmpty(Attr(it, "Operation"), Attr(it, "Operator"));
 
             // --- Write to sheet -----------------------------------------------------
             Set(ws, "F7", code);
@@ -736,38 +710,30 @@ namespace JJ_Lurgi_Piping_EB
 
             Set(ws, "F17", designCode);
 
-            // MATERIAL rows – labels in F, values in I (Body/Seat/Disc/Shaft)
-            Set(ws, "F19", "Body"); Set(ws, "I19", matBody);
-            Set(ws, "F20", "Seat"); Set(ws, "I20", matSeat);
-            Set(ws, "F21", "Disc"); Set(ws, "I21", matDisc);
-            Set(ws, "F22", "Shaft"); Set(ws, "I22", matShaft);
+            // Optional label for rating/class area (depends on template layout)
+            if (!string.IsNullOrWhiteSpace(rating)) Set(ws, "D17", "RATING");
+            else if (!string.IsNullOrWhiteSpace(cls)) Set(ws, "D17", "CLASS");
 
-            // Piping connection
-            Set(ws, "F24", endConn);
+            // RESTORED: PIPING CONNECTION + OPERATION + ADDITIONAL SPEC
             if (!string.IsNullOrWhiteSpace(endConn))
+            {
                 Set(ws, "D24", "PIPING CONNECTION");
-
-            // Operation (optional)
+                Set(ws, "F24", endConn);
+            }
             if (!string.IsNullOrWhiteSpace(operation))
             {
                 Set(ws, "D25", "OPERATION");
                 Set(ws, "F25", operation);
             }
-
-            // Additional specifications
             Set(ws, "F26", add1);
             Set(ws, "F27", add2);
 
+            // Piping class (footer / info row if present in template)
             Set(ws, "F29", pipingClass);
 
             // Header / version
             Set(ws, "D4", "VALVE DATA SHEET");
             Set(ws, "D57", "1.0");
-
-            if (!string.IsNullOrWhiteSpace(rating))
-                Set(ws, "D17", "RATING");
-            else if (!string.IsNullOrWhiteSpace(cls))
-                Set(ws, "D17", "CLASS");
 
             // --- Size table ---------------------------------------------------------
             string sminRaw = FirstNonEmpty(
@@ -794,48 +760,11 @@ namespace JJ_Lurgi_Piping_EB
             WriteValveSizesAcceptingDn(ws, sminRaw, smaxRaw, 33);
         }
 
-
         // ========== Size helpers ==========
-
-        private static void ExtractValveMaterialsFromDescriptions(
-    ItemRow it,
-    ref string matBody,
-    ref string matSeat,
-    ref string matDisc,
-    ref string matShaft)
-        {
-            if (it?.Attributes == null) return;
-
-            // We’ll scan Description 1..6 (C1/C2/C3) just to be safe
-            for (int i = 1; i <= 6; i++)
-            {
-                string label = Attr(it, $"Description {i} (C1)");
-                if (string.IsNullOrWhiteSpace(label)) continue;
-
-                string up = label.Trim().ToUpperInvariant();
-                string c2 = Attr(it, $"Description {i} (C2)");
-                string c3 = Attr(it, $"Description {i} (C3)");
-                string value = JoinParts(c2, c3);   // "SS A 182 F316" etc.
-
-                if (string.IsNullOrWhiteSpace(value)) continue;
-
-                if (up.Contains("BODY") && string.IsNullOrWhiteSpace(matBody))
-                    matBody = value;
-                else if ((up.Contains("SEAT") || up.Contains("SEATING")) && string.IsNullOrWhiteSpace(matSeat))
-                    matSeat = value;
-                else if ((up.Contains("DISC") || up.Contains("BALL")) && string.IsNullOrWhiteSpace(matDisc))
-                    matDisc = value;
-                else if ((up.Contains("SHAFT") || up.Contains("STEM")) && string.IsNullOrWhiteSpace(matShaft))
-                    matShaft = value;
-            }
-        }
-
         private static string JoinParts(params string[] parts)
         {
             return string.Join(" ",
-                parts
-                    .Where(p => !string.IsNullOrWhiteSpace(p))
-                    .Select(p => p.Trim()));
+                parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()));
         }
 
         private static string DnToInchKey(string s)
@@ -893,13 +822,15 @@ namespace JJ_Lurgi_Piping_EB
         }
 
         // Gasket sizes: always write DN text starting at row below the header (usually 26)
+        // Gasket sizes: write DN text starting at the detected start row.
+        // Column layout (per your template):
+        // D = Size NPS/DN, E = Quantity required, F = Quantity ordered, G = Unit Price, H = Total Price
         private static void WriteGasketSizesDn(IXLWorksheet ws, ItemRow it, int startRow)
         {
             string smin = NormalizeInch(Attr(it, "Size (Min)"));
             string smax = NormalizeInch(Attr(it, "Size (Max)"));
             if (string.IsNullOrWhiteSpace(smin) || string.IsNullOrWhiteSpace(smax)) return;
 
-            // map inch → DN text for write-out
             int i1 = NpsSizes.FindIndex(x => string.Equals(NormalizeInch(x), smin, StringComparison.OrdinalIgnoreCase));
             int i2 = NpsSizes.FindIndex(x => string.Equals(NormalizeInch(x), smax, StringComparison.OrdinalIgnoreCase));
             if (i1 < 0 || i2 < 0) return;
@@ -909,26 +840,38 @@ namespace JJ_Lurgi_Piping_EB
             for (int i = i1; i <= i2; i++)
             {
                 string inch = NpsSizes[i];
-                string dn = InchToDn(inch);         // write DNxx like your screenshot
-                ws.Cell(row, 4).Value = dn;         // D: Size NPS/DN column
-                ws.Cell(row, 6).Clear();            // F: Unit Price (blank) – keep your layout
-                ws.Cell(row, 7).Clear();            // G: Qty (blank)
+                string dn = InchToDn(inch);
 
-                var total = ws.Cell(row, 8);        // H: Total = G * F
+                // D: Size text (DNxx)
+                ws.Cell(row, 4).Value = dn;
+
+                // E (Quantity required) – leave as-is (don’t touch formatting/content).
+
+                // F: Quantity ordered → set default 0.00 but KEEP the template's formatting
+                var qtyCell = ws.Cell(row, 6);
+                qtyCell.Value = 0.0; // template number format should render as 0.00
+                                     // If your template sometimes has General, force format:
+                                     // qtyCell.Style.NumberFormat.Format = "0.00";
+
+                // G: Unit Price → empty, but preserve styling (shade/borders/number format)
+                ws.Cell(row, 7).Clear(XLClearOptions.Contents);
+
+                // H: Total = G * F (Unit Price * Quantity ordered)
+                var total = ws.Cell(row, 8);
                 if (total.IsEmpty() && !total.HasFormula)
                     total.FormulaA1 = $"IFERROR({ws.Cell(row, 7).Address.ToStringRelative()}*{ws.Cell(row, 6).Address.ToStringRelative()},0)";
+
                 row++;
             }
         }
 
+
         // ---------- Populate: Bolts & Nuts (PP Python-aligned) ----------
         private static void PopulateBolts(IXLWorksheet ws, ItemRow it)
         {
-            // Code & Type
             string code = FirstNonEmpty(Attr(it, "Device designation"), Attr(it, "Code"), it.Name);
             string type = FirstNonEmpty(Attr(it, "Additional Comment"), Attr(it, "Type"), Attr(it, "Comment"));
 
-            // Materials / coating / standard / remarks
             string matBolts = FirstNonEmpty(
                 Attr(it, "Material - Bolts"),
                 Attr(it, "Material number"),
@@ -950,18 +893,16 @@ namespace JJ_Lurgi_Piping_EB
 
             string remarks = FirstNonEmpty(Attr(it, "Remark 1"), Attr(it, "Remark 2"), Attr(it, "Remarks"));
 
-            // ---- write to fixed cells (same as Python BOLT_CONFIG) ----
             Set(ws, "G7", code);   // Code
             Set(ws, "G9", type);   // Type
 
-            // In most templates these ranges are merged (G11:I11 etc.), so writing to G* is enough
-            Set(ws, "G11", matBolts);   // Material - Bolts
-            Set(ws, "G12", matNuts);    // Material - Nuts
-            Set(ws, "G13", coating);    // Coating
-            Set(ws, "G15", accStd);     // Acc to standard
-            Set(ws, "G20", remarks);    // Remarks
+            Set(ws, "G11", matBolts);
+            Set(ws, "G12", matNuts);
+            Set(ws, "G13", coating);
+            Set(ws, "G15", accStd);
+            Set(ws, "G20", remarks);
 
-            // Optional: also feed any defined names if they exist (harmless if they don't)
+            // Optional named ranges (no-op if missing)
             TrySetByNamedRange(ws, "Code", code);
             TrySetByNamedRange(ws, "Type", type);
             TrySetByNamedRange(ws, "MaterialBolts", matBolts);
