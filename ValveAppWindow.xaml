@@ -1,0 +1,43 @@
+﻿<Window x:Class="JJ_Lurgi_Piping_EB.ValveAppWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Generate Valve Application Summary"
+        Height="420" Width="680"
+        WindowStartupLocation="CenterOwner"
+        Background="#0B1220"
+        FontFamily="Segoe UI" FontSize="14">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="20"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="20"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Orientation="Vertical">
+            <TextBlock Text="MODULE 3" Foreground="#8AB4F8" FontWeight="SemiBold" />
+            <TextBlock Text="Valve Application Summary" Foreground="White" FontSize="22" FontWeight="Bold" />
+            <TextBlock Text="Select which pipe classes to include" Foreground="#A7B1C2" />
+        </StackPanel>
+
+        <!-- Buttons -->
+        <StackPanel Grid.Row="2" Orientation="Vertical" Margin="0,8,0,0" >
+            <Button x:Name="btnAsme" Content="1) Generate for ASME classes only" Margin="0,6,0,6" Padding="14,10"
+                    Background="#1F2A44" Foreground="White" BorderBrush="#2E3B61" Click="btnAsme_Click"/>
+            <Button x:Name="btnDin" Content="2) Generate for DIN classes only" Margin="0,6,0,6" Padding="14,10"
+                    Background="#1F2A44" Foreground="White" BorderBrush="#2E3B61" Click="btnDin_Click"/>
+            <Button x:Name="btnAll" Content="3) Generate for ALL classes" Margin="0,6,0,6" Padding="14,10"
+                    Background="#1F2A44" Foreground="White" BorderBrush="#2E3B61" Click="btnAll_Click"/>
+        </StackPanel>
+
+        <!-- Footer -->
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="btnBack" Content="Back to Main Menu" Margin="0,0,8,0" Padding="12,8"
+                    Background="#263248" Foreground="White" BorderBrush="#2E3B61" Click="btnBack_Click"/>
+            <Button x:Name="btnQuit" Content="Quit" Padding="12,8"
+                    Background="#6B1C1C" Foreground="White" BorderBrush="#8A2D2D" Click="btnQuit_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>
